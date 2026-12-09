@@ -191,6 +191,21 @@ def try_cached_session():
     return None
 
 
+def is_logged_in(d):
+    url = d.current_url.lower()
+    if any(p in url for p in ["/login", "/session", "/challenge", "/two_factor", "/verify"]):
+        return False
+    if any(p in url for p in ["/dashboard", "/athlete", "/activities", "/feed", "/training"]):
+        return True
+    cookie_names = [c['name'] for c in d.get_cookies()]
+    if '_strava4_session' in cookie_names or 'logged_in' in cookie_names:
+        return True
+    if d.find_elements(By.CLASS_NAME, "global-nav") or \
+       d.find_elements(By.CSS_SELECTOR, "header, nav, a[href*='/athlete'], a[href*='/dashboard']"):
+        return True
+    return False
+
+
 def get_strava_session():
     """Utilise Selenium pour se connecter et récupérer les cookies + le token CSRF"""
     if not STRAVA_EMAIL or not STRAVA_PASSWORD:
@@ -259,15 +274,16 @@ def get_strava_session():
         human_type(pwd_field, STRAVA_PASSWORD)
         pwd_field.send_keys(Keys.RETURN) # Taper "Entrée" soumet la connexion finale
 
-        # 4. Attendre d'être connecté (présence de la barre de navigation du dashboard)
-        wait.until(EC.presence_of_element_located((By.CLASS_NAME, "global-nav")))
+        # 4. Attendre d'être connecté
+        wait.until(is_logged_in)
+        time.sleep(2)
         logging.info("✅ Connexion réussie.")
 
         # Récupération des cookies
         cookies = {c['name']: c['value'] for c in driver.get_cookies()}
 
         # Récupération du Token CSRF caché dans le HTML de la page connectée
-        csrf_token = driver.execute_script("return document.querySelector('meta[name=\"csrf-token\"]').content;")
+        csrf_token = driver.execute_script("const el = document.querySelector('meta[name=\"csrf-token\"]'); return el ? el.content : '';")
 
         save_cached_session(cookies, csrf_token)
         return cookies, csrf_token
@@ -295,10 +311,11 @@ def manual_login_session(timeout=300):
         print(f">>> Tu as {timeout // 60} minutes. Le script continue automatiquement une fois connecté.\n")
 
         wait = WebDriverWait(driver, timeout)
-        wait.until(EC.presence_of_element_located((By.CLASS_NAME, "global-nav")))
+        wait.until(is_logged_in)
+        time.sleep(2)
 
         cookies = {c['name']: c['value'] for c in driver.get_cookies()}
-        csrf_token = driver.execute_script("return document.querySelector('meta[name=\"csrf-token\"]').content;")
+        csrf_token = driver.execute_script("const el = document.querySelector('meta[name=\"csrf-token\"]'); return el ? el.content : '';")
         save_cached_session(cookies, csrf_token)
         logging.info("✅ Connexion manuelle détectée, session sauvegardée pour les prochains lancements.")
         return cookies, csrf_token
