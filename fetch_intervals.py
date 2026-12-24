@@ -2,6 +2,9 @@
 """Récupère les activités par l'API officielle d'Intervals.icu (reliée à Garmin Connect) et les
 fusionne dans output/raw_strava_data.csv, au format attendu par analyse.py.
 
+Strava reste prioritaire : jusqu'à la dernière activité Strava connue, Garmin n'ajoute rien et ne change
+ni distance ni dénivelé (ancienne montre au dénivelé faux) ; il complète seulement une fréquence cardiaque absente.
+
 Pas de session à renouveler : la clé personnelle (Intervals.icu > Settings > Developer) va dans .env,
 INTERVALS_API_KEY=... Les activités venues de Strava sont ignorées (l'API ne les donne pas en entier) :
 relier Garmin directement à Intervals.icu.
@@ -23,7 +26,7 @@ DATA_FILE = BASE_DIR / "output" / "raw_strava_data.csv"
 API = os.getenv("INTERVALS_API", "https://intervals.icu/api/v1")
 CHAMPS = ["distance", "moving_time", "elapsed_time", "total_elevation_gain", "average_speed",
           "average_heartrate", "max_heartrate"]
-MEME_SORTIE = pd.Timedelta(minutes=5)  # même départ à 5 min près = même activité
+MEME_SORTIE = pd.Timedelta("5min")  # même départ à 5 min près = même activité
 
 
 def telecharger(cle, depuis):
@@ -44,6 +47,8 @@ def fusionner(hist, activites):
     # L'historique Strava est en UTC malgré le nom de la colonne : on compare et on écrit en UTC.
     debuts = pd.to_datetime(hist["start_date_local"], utc=True)
     ids = set(hist["id"].astype(str))
+    # Identifiants Strava : des nombres ; Intervals.icu : « i » puis un nombre.
+    fin_strava = debuts[hist["id"].astype(str).str.fullmatch(r"\d+")].max()
     nouvelles, completees, ignorees = [], 0, 0
     for a in activites:
         if a.get("source") == "STRAVA" or not a.get("start_date") or not a.get("type") or not a.get("moving_time"):
@@ -59,6 +64,9 @@ def fusionner(hist, activites):
                 hist.at[i, "average_heartrate"] = a["average_heartrate"]
                 hist.at[i, "max_heartrate"] = a.get("max_heartrate") or float("nan")
                 completees += 1
+            continue
+        if pd.notna(fin_strava) and debut <= fin_strava:
+            ignorees += 1
             continue
         ligne = {c: a.get(c) for c in CHAMPS}
         ligne["distance"] = ligne["distance"] or 0
@@ -83,7 +91,7 @@ def main():
     hist = pd.read_csv(DATA_FILE) if DATA_FILE.exists() else pd.DataFrame(columns=["id", "start_date_local"])
     if not depuis:
         derniere = pd.to_datetime(hist["start_date_local"], utc=True).max()
-        depuis = "2010-01-01" if pd.isna(derniere) else (derniere - pd.Timedelta(days=14)).date().isoformat()
+        depuis = "2010-01-01" if pd.isna(derniere) else (derniere - pd.Timedelta("14D")).date().isoformat()
     hist, n, c, i = fusionner(hist, telecharger(cle, depuis))
     tmp = DATA_FILE.with_suffix(".tmp")
     tmp.parent.mkdir(exist_ok=True)

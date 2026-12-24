@@ -113,9 +113,10 @@ Le dashboard est généré par défaut dans `/var/www/html/strava_dashboard.html
 
 ### Sur un serveur, dans un tableau de bord
 
-`deploy/larbin.sh` relance tout et écrit `output/dashboard.html` en thème sombre (`DASHBOARD_THEME=dark`), à afficher en iframe. Deux sources :
+`deploy/larbin.sh` relance tout et écrit `output/dashboard.html` en thème sombre (`DASHBOARD_THEME=dark`), à afficher en iframe. Trois sources :
 
 - **Intervals.icu (conseillé)**, `fetch_intervals.py` : API officielle et clé personnelle dans `.env`, aucune connexion à refaire, fréquence cardiaque comprise. Relier **Garmin** à Intervals.icu, pas Strava (son contenu n'est pas redonné par l'API). L'historique Strava est gardé : une activité déjà connue (même départ à 5 min près) reçoit seulement sa fréquence cardiaque. Installer : `deploy/installer-larbin.sh`.
+- **Export officiel Strava**, `import_strava_export.py <zip>` : à demander sur Strava (Paramètres > Mon compte > Télécharger ou supprimer votre compte > Demander votre archive). Prioritaire sur Garmin jusqu'à sa dernière activité ; Garmin n'ajoute que ce qui vient après. `--essai` montre le résultat sans écrire.
 - **Session Strava**, `fetch_scraper.py`, sans clé Intervals.icu : `python fetch_scraper.py --manual-login` sur une machine avec un navigateur, puis copier `output/strava_session.json` dans `output/`. Le jeton dure 30 jours.
 
 ---
