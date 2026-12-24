@@ -65,6 +65,16 @@ C_ATL = "#e11d48"      # Fatigue
 C_TSB_POS = "#10b981"  # Forme +
 C_TSB_NEG = "#f59e0b"  # Forme -
 C_ACCENT = "#fc4c02"
+C_BORDER = "#e2e8f0"
+C_BADGE = "#f8fafc"
+
+# DASHBOARD_THEME=dark : version sombre, sans titre ni bouton de synchro (qui a besoin de
+# PHP), pour un affichage en iframe dans un tableau de bord (Homepage).
+DARK = os.getenv('DASHBOARD_THEME') == 'dark'
+if DARK:
+    C_BG, C_CARD, C_BORDER, C_BADGE = "#161617", "#161617", "#2e2e30", "#242425"
+    C_TEXT, C_SUBTEXT, C_CTL, C_ATL = "#d6d6d2", "#8e8e8b", "#6fb3dd", "#e08a9b"
+PLOT_TEMPLATE = "plotly_dark" if DARK else "simple_white"
 
 # --- CHARGEMENT & NORMALISATION ---
 if not DATA_FILE.exists():
@@ -82,7 +92,12 @@ df_daily['date'] = pd.to_datetime(df_daily['date']).dt.tz_localize(None)
 
 # --- FILTRAGE (90 JOURS) ---
 now = datetime.datetime.now()
-cutoff_date = now - datetime.timedelta(days=90)
+# Plus rien depuis 2 semaines (session Strava expirée, le plus souvent) : on montre les 90 jours
+# avant la dernière activité, en le disant, plutôt qu'une page vide.
+last_activity = df['start_date_local'].max()
+stale = (now - last_activity).days > 14
+cutoff_date = (last_activity if stale else now) - datetime.timedelta(days=90)
+period_str = "90 jours jusqu'au " + last_activity.strftime('%d/%m/%Y') if stale else "90 derniers jours"
 df_chart = df[df['date'] >= cutoff_date].sort_values('date').copy()
 df_daily_chart = df_daily[df_daily['date'] >= cutoff_date].sort_values('date').copy()
 
@@ -128,20 +143,24 @@ fig_pmc.add_trace(go.Scatter(
     line=dict(color=C_ATL, width=1, dash='dot'),
 ), secondary_y=False)
 
-fig_pmc.update_layout(template="simple_white", paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
+fig_pmc.update_layout(template=PLOT_TEMPLATE, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
     margin=dict(l=10, r=10, t=30, b=10), height=400, legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1), hovermode="x unified")
 fig_pmc.update_yaxes(showgrid=False, secondary_y=True, range=[-70, 40])
-fig_pmc.update_yaxes(showgrid=True, gridcolor='#e2e8f0', secondary_y=False)
+fig_pmc.update_yaxes(showgrid=True, gridcolor=C_BORDER, secondary_y=False)
 
 # --- EFFICIENCE ---
-df_run = df_chart[df_chart['sport_category'] == 'Run'].copy()
+df_run = df_chart[df_chart['sport_category'] == 'Run'].dropna(subset=['efficiency_factor']).copy()
 if not df_run.empty:
     fig_eff = px.scatter(df_run, x='start_date_local', y='efficiency_factor', 
                          size='distance_km', color='efficiency_factor', color_continuous_scale='RdYlGn')
-    fig_eff.update_layout(template="simple_white", paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', height=300, margin=dict(l=0,r=0,t=0,b=0))
+    fig_eff.update_layout(template=PLOT_TEMPLATE, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', height=300, margin=dict(l=0,r=0,t=0,b=0))
     fig_eff.update_coloraxes(showscale=False)
 else:
     fig_eff = go.Figure()
+
+# Sans fréquence cardiaque (le scraper ne la reçoit pas), pas d'efficience : on le dit plutôt qu'un graphe vide.
+eff_html = (fig_eff.to_html(full_html=False, include_plotlyjs=False) if not df_run.empty
+            else '<div class="small text-muted">Pas de fréquence cardiaque dans les données de cette période.</div>')
 
 # --- BLOC STATS PAR SPORT (NOUVEAU) ---
 sport_stats_html = ""
@@ -253,13 +272,17 @@ for _, row in last_activities.iterrows():
         <td>{allure_str}</td>
         <td class="fw-medium">{hr_str}</td>
         <td>
-            <span class="badge border text-dark font-monospace">{int(row['trimp'])}</span>
+            <span class="badge border font-monospace">{int(row['trimp'])}</span>
             {ef_html}
         </td>
     </tr>
     """
 
 # --- GENERATION HTML ---
+stale_html = (
+    f'<div class="small mb-3" style="color: {C_TSB_NEG}">Données arrêtées au {last_activity.strftime("%d/%m/%Y")} : '
+    'aucune activité reçue depuis, les chiffres sont ceux de cette date.</div>' if stale else ""
+)
 bookmarklet_href = build_reconnect_bookmarklet()
 if bookmarklet_href:
     reconnect_html = (
@@ -276,7 +299,7 @@ else:
 
 html_content = f"""
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-bs-theme="{'dark' if DARK else 'light'}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -284,20 +307,21 @@ html_content = f"""
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
         body {{ background-color: {C_BG}; color: {C_TEXT}; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
-        .card {{ background-color: {C_CARD}; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); transition: transform 0.2s; }}
+        .card {{ background-color: {C_CARD}; border: 1px solid {C_BORDER}; border-radius: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); transition: transform 0.2s; }}
         .card:hover {{ transform: translateY(-2px); box-shadow: 0 4px 6px rgba(0,0,0,0.05); }}
         .stat-value {{ font-size: 1.8rem; font-weight: 800; line-height: 1.2; }}
         .stat-label {{ color: {C_SUBTEXT}; text-transform: uppercase; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.8px; }}
         .btn-strava {{ background-color: {C_ACCENT}; color: white; font-weight: 700; border-radius: 8px; border: none; }}
-        .badge {{ background-color: #f8fafc; color: #475569; }}
+        .badge {{ background-color: {C_BADGE}; color: {C_SUBTEXT}; }}
     </style>
 </head>
 <body>
-    <div class="container py-4">
-        <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="{'container-fluid p-0' if DARK else 'container py-4'}">
+        {stale_html}
+        <div class="{'d-none' if DARK else 'd-flex'} justify-content-between align-items-center mb-4">
             <div>
                 <h2 class="fw-bold m-0" style="letter-spacing: -1px;">Performance Lab</h2>
-                <p class="text-muted small m-0">90 derniers jours | Mis à jour : {last_sync_str}</p>
+                <p class="text-muted small m-0">{period_str} | Mis à jour : {last_sync_str}</p>
             </div>
             <div class="text-end">
                 <button id="syncBtn" class="btn btn-strava px-4 py-2" onclick="triggerSync()">SYNCHRONISER</button>
@@ -342,7 +366,7 @@ html_content = f"""
             <div class="col-lg-4">
                  <div class="card p-3 h-100">
                     <h6 class="fw-bold mb-3 border-bottom pb-2">Efficience (Run)</h6>
-                    {fig_eff.to_html(full_html=False, include_plotlyjs=False)}
+                    {eff_html}
                     <div class="mt-auto pt-3 text-center">
                          <h5 class="fw-bold {status_class} mb-0">{status_text}</h5>
                     </div>
@@ -350,7 +374,7 @@ html_content = f"""
             </div>
         </div>
 
-        <h6 class="text-muted fw-bold text-uppercase small mb-3">Répartition du Volume (90j)</h6>
+        <h6 class="text-muted fw-bold text-uppercase small mb-3">Répartition du Volume ({period_str})</h6>
         <div class="row g-3 mb-4">
             {sport_stats_html}
         </div>

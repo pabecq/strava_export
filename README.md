@@ -111,6 +111,10 @@ python generate_site.py
 
 Le dashboard est généré par défaut dans `/var/www/html/strava_dashboard.html`. Ce chemin est configurable directement dans `generate_site.py`.
 
+### Sur un serveur, dans un tableau de bord
+
+`deploy/larbin.sh` relance tout (synchro si une session Strava est en cache, analyse, page) et écrit `output/dashboard.html` en thème sombre (`DASHBOARD_THEME=dark`), à afficher en iframe. Session expirée : `python fetch_scraper.py --manual-login` sur une machine avec un navigateur, puis copier `output/strava_session.json` dans `output/`.
+
 ---
 
 ## 📊 Modèles physiologiques utilisés
