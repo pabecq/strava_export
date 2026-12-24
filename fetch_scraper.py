@@ -182,6 +182,12 @@ def try_cached_session():
             timeout=10
         )
         if r.ok and "models" in r.json():
+            # Strava peut renvoyer des cookies renouvelés (strava_remember_token expire après
+            # 30 jours) : on garde les derniers reçus, sinon la session meurt avec les anciens.
+            cookies = dict(cached["cookies"])
+            cookies.update({c.name: c.value for c in session.cookies if c.value != cached["cookies"].get(c.name)})
+            if cookies != cached["cookies"]:
+                save_cached_session(cookies, cached["csrf_token"])
             logging.info("♻️  Session Strava réutilisée depuis le cache (pas de login Selenium nécessaire).")
             return session
     except Exception:

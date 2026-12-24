@@ -1,0 +1,10 @@
+[Unit]
+Description=Synchro des activités sportives, toutes les 3 heures
+
+[Timer]
+OnCalendar=*-*-* 00/3:20
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

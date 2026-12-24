@@ -1,0 +1,8 @@
+[Unit]
+Description=Synchro des activités sportives et dashboard
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/Perso_Cockpit/repos/strava_export/deploy/larbin.sh
+TimeoutStartSec=10min
